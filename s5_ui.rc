@@ -1,0 +1,35 @@
+/* s5_ui.rc — resources for the s5 GUI shell (manifest + icon + version) */
+
+#include <winver.h>
+
+1 24 "s5_ui.manifest"
+
+101 ICON "s5_ui.ico"
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "CompanyName",      "s5"
+            VALUE "FileDescription",  "s5 GUI shell"
+            VALUE "FileVersion",      "1.0.0.0"
+            VALUE "InternalName",     "s5ui"
+            VALUE "OriginalFilename", "s5ui.exe"
+            VALUE "ProductName",      "s5"
+            VALUE "ProductVersion",   "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

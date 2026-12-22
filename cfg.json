@@ -1,0 +1,7 @@
+{
+	"server_addr":	"206.237.20.14",
+	"server_port":	33524,
+	"local_addr":	"0.0.0.0",
+	"local_port":	49988,
+	"auth_key":	"auth_for_tanx"
+}

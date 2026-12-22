@@ -1,0 +1,25 @@
+# ---- build artifacts -------------------------------------------------------
+*.o
+*.d
+*.exe
+*.a
+*.dll
+s5
+s5ui
+
+# ---- local configuration (contains YOUR server and key: never commit) ------
+cfg.json
+cfg.json.bad
+cfg.json.tmp
+
+# ---- prebuilt OpenSSL ------------------------------------------------------
+# ~30 MB of headers and static libs. Build it yourself instead; the README
+# explains how. If you prefer to ship it, drop this line and accept the size.
+openssl_lib/
+
+# ---- editor / OS -----------------------------------------------------------
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

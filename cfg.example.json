@@ -1,0 +1,6 @@
+{
+	"server_addr":	"203.0.113.10",
+	"server_port":	33524,
+	"local_port":	49988,
+	"auth_key":	"change-me"
+}

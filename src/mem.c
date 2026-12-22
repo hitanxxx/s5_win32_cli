@@ -1,0 +1,184 @@
+#include "common.h"
+
+///#define MEM_BY_SYSCALL
+
+#if defined(MEM_BY_SYSCALL)
+void *sys_alloc(int size) { return calloc(1, size); }
+void sys_free(void *addr) { free(addr); }
+int mem_exit(void) { return 0; }
+int mem_init(void) { return 0; }
+int mem_free(void *p) {
+    sys_free(p);
+    return 0;
+}
+void *mem_alloc(int size) { return sys_alloc(size); }
+char *mem_ver(void) { return "MEM_BY_SYSCALL"; }
+#else
+
+#define MP_OBJ_MAGIC            0xa100beef  ///magic for mempool
+#define MP_OBJ_MAGIC_SYSCALL    0xa200beef  ///magic for syscall
+#define MP_BLK_MAX 6
+#define MP_OBJ_MAX 1024
+
+static char *g_mp_ver = "mp_v2";
+
+typedef struct {
+    queue_t queue;
+    uint32_t magic; /// for magic chk
+    uint8_t blk_idx;
+    char addr[];
+} mem_obj_t;
+
+typedef struct {
+    queue_t usable;
+    queue_t inuse;
+    int pn;
+    void *p;
+} mem_block_t;
+
+typedef struct {
+    /* byte
+    |------------------------------|
+    | 0  | 1  | 2  | 3  | 4  | 5   |
+    |----|----|----|----|----|-----|
+    | 512|1024|2048|4096|8192|16384|
+    |------------------------------|
+    */
+    mem_block_t *blks;
+} mem_ctx_t;
+
+static mem_ctx_t g_mem_ctx;
+
+void *sys_alloc(int size) {
+    assert(size > 0);
+    char *addr = malloc(size);
+    schk(addr, return NULL);
+    memset(addr, 0x0, size);
+    return addr;
+}
+
+void sys_free(void *addr) {
+    if (addr) {
+        free(addr);
+    }
+}
+
+int mem_exit(void) {
+    if (g_mem_ctx.blks) {
+        int i = 0;
+        for (i = 0; i < MP_BLK_MAX; i++) {
+            if (g_mem_ctx.blks[i].p) {
+                free(g_mem_ctx.blks[i].p);
+            }
+        }
+        free(g_mem_ctx.blks);
+    }
+    return 0;
+}
+
+int mem_init(void) {
+    g_mem_ctx.blks = malloc(sizeof(mem_block_t) * MP_BLK_MAX);
+    schk(g_mem_ctx.blks, return ERROR);
+    memset(g_mem_ctx.blks, 0x0, sizeof(mem_block_t) * MP_BLK_MAX);
+
+    for (int i = 0; i < MP_BLK_MAX; i++) {
+        int obj_space = 0;
+        int obj_n = MP_OBJ_MAX;
+        if (i == 0) {
+            obj_space = 512;
+            obj_n *= 4; /// small obj * 4
+        } else if (i == 1) {
+            obj_space = 1024;
+        } else if (i == 2) {
+            obj_space = 2048;
+        } else if (i == 3) {
+            obj_space = 4096;
+        } else if (i == 4) {
+            obj_space = 8192;
+        } else if (i == 5) {
+            obj_space = 16896;
+        }
+        g_mem_ctx.blks[i].pn = ((sizeof(mem_obj_t) + obj_space) * obj_n);
+        schk(NULL != (g_mem_ctx.blks[i].p = malloc(g_mem_ctx.blks[i].pn)), return ERROR);
+        memset(g_mem_ctx.blks[i].p, 0x0, g_mem_ctx.blks[i].pn);
+
+        queue_init(&g_mem_ctx.blks[i].usable);
+        queue_init(&g_mem_ctx.blks[i].inuse);
+        char *p = g_mem_ctx.blks[i].p;
+        for (int j = 0; j < obj_n; j++) {
+            mem_obj_t *obj = (mem_obj_t *)p;
+            obj->blk_idx = i;
+            queue_insert_tail(&g_mem_ctx.blks[i].usable, &obj->queue);
+            p += (sizeof(mem_obj_t) + obj_space);
+        }
+    }
+    return 0;
+}
+
+int mem_free(void *p) {
+    mem_obj_t *obj = ptr_get_struct(p, mem_obj_t, addr);
+    if (obj->magic == MP_OBJ_MAGIC) {
+        queue_remove(&obj->queue);
+        queue_insert_tail(&g_mem_ctx.blks[obj->blk_idx].usable, &obj->queue);
+        obj->magic = 0;
+        return 0;
+    } else if (obj->magic == MP_OBJ_MAGIC_SYSCALL) {
+        free(obj);
+        return 0;
+    }
+    err("mem free. magic not support. [0x%x]\n", obj->magic);
+    return -1;
+}
+
+void *mem_alloc(int size) {
+    int blk_idx = 0;
+    int blk_size = 0;
+    assert(size > 0);
+
+    /// choice block
+    if (size <= 512) {
+        blk_idx = 0;
+        blk_size = 512;
+    } else if (size > 512 && size <= 1024) {
+        blk_idx = 1;
+        blk_size = 1024;
+    } else if (size > 1024 && size <= 2048) {
+        blk_idx = 2;
+        blk_size = 2048;
+    } else if (size > 2048 && size <= 4096) {
+        blk_idx = 3;
+        blk_size = 4096;
+    } else if (size > 4096 && size <= 8192) {
+        blk_idx = 4;
+        blk_size = 8192;
+    } else if (size > 8192 && size <= 16896) {
+        blk_idx = 5;
+        blk_size = 16896;
+    } else {
+        ///Use system calls as a fallback for large memory
+        mem_obj_t *obj = malloc(sizeof(mem_obj_t) + size);
+        if (!obj) {
+            err("mem alloc large mem (system call) err. [%d]\n", errno);
+            return NULL;
+        }
+        memset(obj, 0x0, sizeof(mem_obj_t) + size);
+        obj->magic = MP_OBJ_MAGIC_SYSCALL;
+        return obj->addr;
+    }
+
+    if (queue_empty(&g_mem_ctx.blks[blk_idx].usable)) {
+        return NULL;
+    } 
+
+    queue_t *q = queue_head(&g_mem_ctx.blks[blk_idx].usable);
+    mem_obj_t *obj = ptr_get_struct(q, mem_obj_t, queue);
+    obj->magic = MP_OBJ_MAGIC;
+    queue_remove(&obj->queue);
+    queue_insert_tail(&g_mem_ctx.blks[blk_idx].inuse, &obj->queue);
+
+    memset(obj->addr, 0x0, blk_size);
+    return obj->addr;
+}
+
+char *mem_ver(void) { return g_mp_ver; }
+#endif
